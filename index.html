@@ -75,6 +75,7 @@ select,textarea,.names input{width:100%;padding:9px 10px;border:1px solid var(--
 .pb h4{margin:4px 0;display:flex;justify-content:space-between;font-size:15px}
 .pb .r{display:flex;justify-content:space-between;font-size:13px;padding:3px 0;color:#34433f}
 .pb .r .s{color:var(--mut);font-size:12px}
+.gh{font-size:13px;font-weight:700;color:var(--gd);background:#e6f6f4;border-radius:6px;padding:4px 10px;margin:12px 0 2px}
 .total{display:flex;justify-content:space-between;font-size:18px;font-weight:700;padding:10px 2px;color:var(--gd)}
 .empty{color:var(--mut);text-align:center;padding:24px 0;font-size:14px}
 .note{font-size:12px;color:var(--mut);background:#fff8f3;border:1px solid #f6dcc9;border-radius:8px;padding:8px 10px;margin:10px 0}
@@ -175,7 +176,10 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fullName=(cat,it)=>(cat.pre||'')+it[0]+(cat.suf||'');
 const sum=arr=>arr.reduce((a,l)=>a+l.unit*l.qty,0);
-const linesOf=pi=>S.lines.filter(l=>l.who===pi);
+const ord=l=>{const [c,i]=String(l.key||'').split('-').map(Number);return Number.isFinite(c)&&Number.isFinite(i)?c*1000+i:999999};
+const catOf=l=>{const c=+String(l.key||'').split('-')[0];return MENU[c]?MENU[c].c:'其他'};
+const bySort=(a,b)=>ord(a)-ord(b)||String(a.spec).localeCompare(String(b.spec))||(a.id||0)-(b.id||0);
+const linesOf=pi=>S.lines.filter(l=>l.who===pi).sort(bySort);
 function save(){try{localStorage.setItem('zaoan_me',String(S.cur))}catch(e){}}
 function setSync(st){online=st;const el=document.getElementById('sync');if(!el)return;
   el.className='sync '+(st===true?'ok':st===false?'bad':'');
@@ -330,7 +334,7 @@ function drawOrders(){
     foot=`<div class="row2"><button class="btn" onclick="copyText(allText())">複製每人明細</button></div><div class="row2"><button class="btn warn" id="clr" onclick="clearAll(this)">清空全部訂單</button></div>`;
   }else{
     const agg=shopAgg();
-    h+=agg.length?agg.map(a=>`<div class="ln"><div class="d"><div class="n">${esc(a.name)}</div>${a.spec||a.note?`<div class="s">${esc([a.spec,a.note&&'備註：'+a.note].filter(Boolean).join('｜'))}</div>`:''}</div><span>×${a.qty}</span><div class="p">$${a.unit*a.qty}</div></div>`).join('')+`<div class="total"><span>共 ${agg.reduce((x,a)=>x+a.qty,0)} 項</span><span>$${sum(S.lines)}</span></div>`:'<div class="empty">還沒有任何餐點</div>';
+    h+=agg.length?groups(agg).map(g=>`<div class="gh">${esc(g.c)}</div>`+g.items.map(a=>`<div class="ln"><div class="d"><div class="n">${esc(a.name)}</div>${a.spec||a.note?`<div class="s">${esc([a.spec,a.note&&'備註：'+a.note].filter(Boolean).join('｜'))}</div>`:''}</div><span>×${a.qty}</span><div class="p">$${a.unit*a.qty}</div></div>`).join('')).join('')+`<div class="total"><span>共 ${agg.reduce((x,a)=>x+a.qty,0)} 項</span><span>$${sum(S.lines)}</span></div>`:'<div class="empty">還沒有任何餐點</div>';
     h+=`<div class="note">金額依菜單計算，實際以店家結帳為準。升級套餐補差價方式建議點餐時跟店家確認。</div>`;
     foot=`<button class="btn block" onclick="copyText(shopText())">複製給店家的點單</button>`;
   }
@@ -338,8 +342,8 @@ function drawOrders(){
 }
 function shopAgg(){
   const m=new Map();
-  S.lines.forEach(l=>{const k=l.name+'|'+l.spec+'|'+l.note+'|'+l.unit;if(!m.has(k))m.set(k,{name:l.name,spec:l.spec,note:l.note,unit:l.unit,qty:0});m.get(k).qty+=l.qty});
-  return [...m.values()];
+  S.lines.forEach(l=>{const k=l.name+'|'+l.spec+'|'+l.note+'|'+l.unit;if(!m.has(k))m.set(k,{key:l.key,name:l.name,spec:l.spec,note:l.note,unit:l.unit,qty:0});m.get(k).qty+=l.qty});
+  return [...m.values()].sort(bySort);
 }
 const lt=l=>`・${l.name}${l.spec?'（'+l.spec+'）':''}${l.note?'［'+l.note+'］':''} ×${l.qty}　$${l.unit*l.qty}`;
 function personText(i){const ls=linesOf(i);return `【${S.people[i]}】早安山丘點單\n${ls.map(lt).join('\n')||'（尚未點餐）'}\n小計 $${sum(ls)}`}
@@ -347,7 +351,8 @@ function allText(){
   const parts=S.people.map((n,i)=>linesOf(i).length?`【${n}】$${sum(linesOf(i))}\n${linesOf(i).map(lt).join('\n')}`:'').filter(Boolean);
   return `早安山丘 羅東中山店｜揪團明細\n\n${parts.join('\n\n')}\n\n全部合計 $${sum(S.lines)}`;
 }
-function shopText(){const a=shopAgg();return `早安山丘 羅東中山店｜點餐\n${a.map(lt).join('\n')}\n共 ${a.reduce((x,y)=>x+y.qty,0)} 項，合計 $${sum(S.lines)}`}
+function groups(a){const g=[];a.forEach(x=>{const c=catOf(x);if(!g.length||g[g.length-1].c!==c)g.push({c,items:[]});g[g.length-1].items.push(x)});return g}
+function shopText(){const a=shopAgg();return `早安山丘 羅東中山店｜點餐\n${groups(a).map(g=>`【${g.c}】\n${g.items.map(lt).join('\n')}`).join('\n')}\n共 ${a.reduce((x,y)=>x+y.qty,0)} 項，合計 $${sum(S.lines)}`}
 function clearAll(b){
   if(b.dataset.ok){act({action:'clear'}).then(ok=>ok&&toast('已清空'));return}
   b.dataset.ok=1;b.textContent='再按一次確認清空';setTimeout(()=>{if(b.isConnected){delete b.dataset.ok;b.textContent='清空全部訂單'}},3000);
